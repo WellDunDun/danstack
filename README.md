@@ -114,6 +114,32 @@ The lightweight frontend uses the released `create-vite` vanilla TypeScript arch
 
 Alchemy beta.81's published exports require private published paths for Credentials, LocalRuntimeState and PathsLive. Its default runtime eagerly starts a Docker proxy/image workflow, so this small adapter composes the real upstream runtime with container capabilities denied. Worker/KV emulation remains upstream. Containers, queues, remote bindings and a native Convex adapter are outside this preset. The reviewed workerd compatibility date is 2026-09-18, within the shipped runtime's supported range. These are explicit maintenance costs, not a claim of maintenance-free beta integration.
 
+## Browser import checks
+
+`npm run build` checks the browser module graph in all four presets. The vanilla Vite apps reject imports of `*.server.*` files, `server/` directories, the backend directories `convex/`, `confect/`, `infra/` and `worker/`, and `alchemy.run.ts`. TanStack Start uses its own import protection in development and build. Its server functions and server route handlers can still use server-only modules. Keep browser-safe code in shared modules such as `src/domain.ts`.
+
+`npm test` checks allowed and forbidden imports, including imports through aliases. These checks cover modules in the browser graph. Type-only imports are erased before bundling.
+
+## Local greeting capability
+
+Add `--capability-demo` when creating a `convex-effect` app:
+
+```sh
+node src/cli.mjs create greeting-demo --preset convex-effect --capability-demo
+node src/cli.mjs install greeting-demo
+cd greeting-demo
+npm test
+npm run capability:http
+# In another terminal:
+curl 'http://127.0.0.1:4180/greet?name=Ada'
+```
+
+For a local MCP client, use `node --import tsx server/mcp.ts` as its stdio command with the generated project as the working directory. Call `greet` with `{"name":"Ada"}`. When starting it directly via npm, use `npm run --silent capability:mcp` to keep stdout clear for MCP messages.
+
+The Effect Schema contract declares the input, output and invalid-name error. Both transports use the same handler. Blank and overlong names return the declared error. Malformed arguments receive HTTP 400 or an MCP tool error. The generated tests start both entry points, call the tool over stdio and compare it with the loopback HTTP endpoint.
+
+The opt-in uses Effect's MCP toolkit and resolves its Node stdio dependency through the normal installer. Default projects omit the demo scripts and the additional dependency. The demo is local and uses synthetic data. The approach follows [One capability, every surface](https://ratstack.sh/lore/one-capability-every-surface) and the contract/handler split in the [Rat Stack repository guide](https://github.com/joelhooks/rat-stack/blob/main/AGENTS.md).
+
 ## Optional Bazel
 
 `--bazel` resolves current stable Bazel from its official GitHub release, current unyanked stable rules_js/rules_nodejs from BCR, and current stable Node from its official release index. It validates module Bazel compatibility, npm package Node engines and reviewed adapter bounds. `fresh-stack.json` records vendor URLs/checksums, module source integrity and exact tool versions; `.bazelversion`, `.nvmrc` and `MODULE.bazel` pin them. Node archive SHA256 values are explicit toolchain inputs.

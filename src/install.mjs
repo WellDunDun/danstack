@@ -7,7 +7,7 @@ import { parse as parseYaml } from 'yaml';
 import { npmToBazelLock } from './npm-bazel-lock.mjs';
 import semver from 'semver';
 import { verifyBundles } from './bundles.mjs';
-import { Diagnostic, REGISTRY, adapters, requirements, alchemyPrereleases, tanstackPrereleases } from './resolve.mjs';
+import { Diagnostic, REGISTRY, adapterRange, requirements, alchemyPrereleases, tanstackPrereleases } from './resolve.mjs';
 async function safeRead(target, name) {
   const location = path.join(target, name);
   const info = await lstat(location);
@@ -24,14 +24,14 @@ export async function installPlan(target, runtime) {
     throw new Diagnostic('MANIFEST', 'Unsupported package.json fields or project type; review and install manually.');
   if (resolution.preset === 'cloudflare-alchemy' && resolution.alchemyChannel !== 'beta') throw new Diagnostic('CHANNEL', 'Missing explicit Alchemy beta selection in receipt.');
   if (resolution.preset === 'tanstack-convex-workos' && resolution.tanstackRuntime !== 'rc') throw new Diagnostic('CHANNEL', 'Missing explicit TanStack RC runtime selection in receipt.');
-  const expected = requirements(resolution.preset, resolution.e2e, resolution.bazel);
+  const expected = requirements(resolution.preset, resolution.e2e, resolution.bazel, resolution.capabilityDemo);
   for (const group of ['dependencies', 'devDependencies']) {
     const actual = manifest[group] ?? {};
     if (Object.keys(actual).sort().join() !== expected[group].sort().join())
       throw new Diagnostic('MANIFEST', `Manifest ${group} changed; install manually after review or regenerate.`);
     for (const [name, version] of Object.entries(actual)) {
       const meta = resolution.packages[name];
-      if (!semver.valid(version) || !meta || version !== meta.version || !semver.satisfies(version, adapters[name] ?? '<0', { includePrerelease: ['alchemy', '@alchemy.run/cloudflare-runtime'].includes(name) }))
+      if (!semver.valid(version) || !meta || version !== meta.version || !semver.satisfies(version, adapterRange(name, resolution.capabilityDemo) ?? '<0', { includePrerelease: ['alchemy', '@alchemy.run/cloudflare-runtime'].includes(name) }))
         throw new Diagnostic('MANIFEST', `Unrecognized resolved version for ${name}.`);
       for (const [engine, current] of Object.entries(runtime)) {
         if (meta.engines[engine] && !semver.satisfies(current, meta.engines[engine]))
