@@ -21,6 +21,10 @@ export const adapters = {
   shadcn: '>=4.21.4 <4.22', cn: '>=0.2.4 <0.5', 'class-variance-authority': '>=0.7.1 <0.8',
   'lucide-react': '>=1.55.0 <2', 'tw-animate-css': '>=1.4.0 <2', '@base-ui/react': '>=1.9.0 <2',
 };
+export function adapterRange(name, capabilityDemo) {
+  if (capabilityDemo && ['effect', '@effect/platform-node-shared'].includes(name)) return '>=4.2.1 <4.3';
+  return adapters[name];
+}
 export const presets = ['convex-effect', 'convex-confect', 'cloudflare-alchemy', 'tanstack-convex-workos'];
 // Reviewed beta.81 dependency chain, not a wildcard prerelease exception.
 export const alchemyPrereleases = {
@@ -33,8 +37,9 @@ export const alchemyPrereleases = {
 // Stable Start 1.168.x requires this exact published H3 RC runtime alias.
 // It is not a wildcard exception and requires explicit CLI selection.
 export const tanstackPrereleases = { 'h3-v2': '2.0.1-rc.20', gensync: '1.0.0-beta.2' };
-export function requirements(preset, e2e, bazel = false) {
+export function requirements(preset, e2e, bazel = false, capabilityDemo = false) {
   if (!presets.includes(preset)) throw new Diagnostic('ARGUMENT', `Unknown preset ${preset}. Choose ${presets.join(' or ')}.`);
+  if (capabilityDemo && preset !== 'convex-effect') throw new Diagnostic('COMBINATION', '--capability-demo is reviewed only for convex-effect.');
   if (preset === 'tanstack-convex-workos' && bazel) throw new Diagnostic('COMBINATION', 'Bazel is not reviewed for the TanStack Start SSR/auth preset. Omit --bazel; npm build/typecheck/test and optional deterministic e2e are supported.');
   if (preset === 'tanstack-convex-workos') return {
     dependencies: ['convex', '@tanstack/react-start', '@workos/authkit-tanstack-react-start', '@workos-inc/node', '@tanstack/react-router', '@tanstack/react-router-ssr-query', '@tanstack/react-query', '@tanstack/query-core', '@convex-dev/react-query', 'react', 'react-dom', '@base-ui/react', 'cn', 'class-variance-authority', 'lucide-react', 'tw-animate-css'],
@@ -42,6 +47,7 @@ export function requirements(preset, e2e, bazel = false) {
     tools: ['create-convex'],
   };
   const dependencies = preset === 'cloudflare-alchemy' ? ['effect', 'alchemy', '@alchemy.run/cloudflare-runtime', '@distilled.cloud/cloudflare', '@effect/platform-node', '@effect/platform-node-shared', '@effect/sql-d1', '@effect/sql-sqlite-do', 'redis'] : ['convex', 'effect'];
+  if (capabilityDemo) dependencies.push('@effect/platform-node-shared');
   const devDependencies = ['vite', 'typescript', '@types/node', 'tsx', ...(preset === 'cloudflare-alchemy' ? [] : ['convex-test'])];
   if (preset === 'convex-confect') {
     dependencies.push('@confect/core', '@confect/server');
@@ -89,12 +95,12 @@ function metadata(name, version, raw, names) {
   for (const [dep, range] of Object.entries(dependencies)) if (typeof range !== 'string' || !semver.validRange(range)) throw new Diagnostic('ADAPTER', `Unsupported direct dependency range ${dep} of ${name}@${version}.`);
   return {version, integrity:raw.dist.integrity, tarball:raw.dist.tarball, engines:raw.engines??{}, peers, optionalPeers, dependencies};
 }
-export async function resolve({ preset, e2e = false, bazel = false, alchemyChannel, tanstackRuntime, read = registryReader(), node = process.versions.node, npm }) {
+export async function resolve({ preset, e2e = false, bazel = false, capabilityDemo = false, alchemyChannel, tanstackRuntime, read = registryReader(), node = process.versions.node, npm }) {
   if (preset === 'tanstack-convex-workos' && tanstackRuntime !== 'rc') throw new Diagnostic('CHANNEL', 'tanstack-convex-workos requires --tanstack-runtime rc: released Start requires H3 2.0.1-rc.20 and its Babel toolchain requires gensync 1.0.0-beta.2. Only these exact reviewed prereleases are allowed.');
   if (preset !== 'tanstack-convex-workos' && tanstackRuntime) throw new Diagnostic('CHANNEL', '--tanstack-runtime is only valid for tanstack-convex-workos.');
   if (preset === 'cloudflare-alchemy' && alchemyChannel !== 'beta') throw new Diagnostic('CHANNEL', 'cloudflare-alchemy requires explicit --alchemy-channel beta.');
   if (preset !== 'cloudflare-alchemy' && alchemyChannel) throw new Diagnostic('CHANNEL', '--alchemy-channel is only valid for cloudflare-alchemy.');
-  const groups = requirements(preset, e2e, bazel);
+  const groups = requirements(preset, e2e, bazel, capabilityDemo);
   if (!semver.satisfies(node, '>=24.8.0') || !npm || !semver.satisfies(npm, '>=11')) throw new Diagnostic('ENGINE', `fresh-stack requires Node >=24.8.0 and npm >=11; current Node ${node}, npm ${npm ?? 'unknown'}.`);
   // Deterministic priority: preserve newest domain/backend dependencies first,
   // then supporting dependencies, then development tools. Never cross adapters.
@@ -102,14 +108,15 @@ export async function resolve({ preset, e2e = false, bazel = false, alchemyChann
   const all = {}, candidates = {}, observations = {}, rejectedEngines = {};
   const records = await Promise.all(names.map(async name => [name, await read(name)]));
   for (const [name, packument] of records) {
-    if (!adapters[name]) throw new Diagnostic('ADAPTER', `No reviewed adapter for ${name}.`);
+    const adapter = adapterRange(name, capabilityDemo);
+    if (!adapter) throw new Diagnostic('ADAPTER', `No reviewed adapter for ${name}.`);
     if (!packument?.versions || typeof packument.versions !== 'object' || Array.isArray(packument.versions)) throw new Diagnostic('REGISTRY', `Malformed versions for ${name}.`);
     const versions = semver.rsort(Object.keys(packument.versions).filter(v => semver.valid(v) && inChannel(name,v)));
     const latest = versions[0];
     if (!latest) throw new Diagnostic('RELEASE', `${name} has no published release in its permitted channel.`);
-    if (!semver.satisfies(latest, adapters[name], {includePrerelease:true})) throw new Diagnostic('ADAPTER', `${name}@${latest} exceeds reviewed adapter ${adapters[name]}; review the new API before generation.`, {name, version:latest, supported:adapters[name]});
+    if (!semver.satisfies(latest, adapter, {includePrerelease:true})) throw new Diagnostic('ADAPTER', `${name}@${latest} exceeds reviewed adapter ${adapter}; review the new API before generation.`, {name, version:latest, supported:adapter});
     observations[name] = {latestEligible:latest, distTagLatest:packument['dist-tags']?.latest??null};
-    all[name] = versions.filter(v => semver.satisfies(v,adapters[name],{includePrerelease:true})).map(v => metadata(name,v,packument.versions[v],names));
+    all[name] = versions.filter(v => semver.satisfies(v,adapter,{includePrerelease:true})).map(v => metadata(name,v,packument.versions[v],names));
     rejectedEngines[name] = [];
     candidates[name] = all[name].filter(meta => {
       const problems = Object.entries({node,npm}).filter(([engine,current]) => meta.engines[engine] && !semver.satisfies(current,meta.engines[engine])).map(([engine,current]) => ({kind:'engine',name,version:meta.version,engine,range:meta.engines[engine],current}));
@@ -145,5 +152,5 @@ export async function resolve({ preset, e2e = false, bazel = false, alchemyChann
     }
     selected[name]={...meta,...observed};
   }
-  return {schemaVersion:1,generator:'fresh-stack@0.1.0',preset,e2e,bazel,...(alchemyChannel?{alchemyChannel}:{}),...(tanstackRuntime?{tanstackRuntime,permittedPrereleases:tanstackPrereleases}:{}),resolvedAt:new Date().toISOString(),registry:REGISTRY,runtime:{node,npm},policy:'newest compatible published releases within reviewed adapters; stable ordinary packages; explicit reviewed ecosystem prerelease selections; every below-latest selection disclosed',selectionOrder:names,selections,groups,packages:selected};
+  return {schemaVersion:1,generator:'fresh-stack@0.1.0',preset,e2e,bazel,...(capabilityDemo?{capabilityDemo}:{}),...(alchemyChannel?{alchemyChannel}:{}),...(tanstackRuntime?{tanstackRuntime,permittedPrereleases:tanstackPrereleases}:{}),resolvedAt:new Date().toISOString(),registry:REGISTRY,runtime:{node,npm},policy:'newest compatible published releases within reviewed adapters; stable ordinary packages; explicit reviewed ecosystem prerelease selections; every below-latest selection disclosed',selectionOrder:names,selections,groups,packages:selected};
 }

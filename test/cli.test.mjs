@@ -172,3 +172,35 @@ test('lock graph rejects prereleases in transitive dependencies', () => {
   const lock = { lockfileVersion: 3, packages: { '': manifest, 'node_modules/transitive': { version: '2.0.0-beta.1', integrity: 'sha512-fixture', resolved: 'https://registry.npmjs.org/transitive/-/transitive.tgz' } } };
   assert.throws(() => verifyLock(lock, manifest), e => e.code === 'LOCK' && e.message.includes('Prerelease'));
 });
+
+test('capability demo is opt-in, scoped to convex-effect and checked by the installer', async t => {
+  assert.equal(parse(['create', 'demo', '--capability-demo']).capabilityDemo, true);
+  assert.throws(() => parse(['install', 'demo', '--capability-demo']), { code: 'ARGUMENT' });
+  await fails(resolve({ ...config, preset: 'convex-confect', capabilityDemo: true, read: read({}) }), 'COMBINATION');
+
+  const data = fixture();
+  add(data, 'effect', '4.2.1');
+  const platform = '@effect/platform-node-shared';
+  data[platform] = { versions: { '4.2.1': {
+    ...data.effect.versions['4.2.1'], name: platform, peerDependencies: { effect: '^4.2.1' },
+  } } };
+  for (const capabilityDemo of [false, true]) {
+    const receipt = await resolve({ ...config, capabilityDemo, read: read(data) });
+    const files = await buildFiles('demo', receipt, scaffold);
+    const manifest = JSON.parse(files['package.json']);
+    assert.equal(manifest.dependencies[platform], capabilityDemo ? '4.2.1' : undefined);
+    assert.equal(Boolean(manifest.scripts['capability:mcp']), capabilityDemo);
+    assert.equal(Boolean(manifest.scripts['capability:http']), capabilityDemo);
+    assert.equal(Boolean(files['server/mcp.ts']), capabilityDemo);
+    assert.equal(Boolean(files['tests/capability.test.ts']), capabilityDemo);
+    assert.ok(files['vite.config.mjs'].includes('browserBoundary()'));
+    const target = path.join(await temp(t), 'demo');
+    await writeProject(target, files);
+    await installPlan(target, config);
+    if (capabilityDemo) {
+      delete receipt.capabilityDemo;
+      await writeFile(path.join(target, 'fresh-stack.json'), JSON.stringify(receipt));
+      await fails(installPlan(target, config), 'MANIFEST');
+    }
+  }
+});

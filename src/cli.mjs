@@ -9,7 +9,7 @@ import { resolveBazel } from './bazel.mjs';
 const help = `fresh-stack — live compatible resolution, reviewed adapters, explicit installation
 
 Usage:
-  fresh-stack create NAME [--preset convex-effect|convex-confect|cloudflare-alchemy|tanstack-convex-workos] [--alchemy-channel beta] [--tanstack-runtime rc] [--bazel] [--e2e] [--dry-run] [--json]
+  fresh-stack create NAME [--preset convex-effect|convex-confect|cloudflare-alchemy|tanstack-convex-workos] [--alchemy-channel beta] [--tanstack-runtime rc] [--bazel] [--e2e] [--capability-demo] [--dry-run] [--json]
   fresh-stack install NAME [--dry-run] [--json]
   fresh-stack presets
 
@@ -43,6 +43,7 @@ export function parse(args) {
     if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--json') options.json = true;
     else if (arg === '--e2e' && command === 'create') options.e2e = true;
+    else if (arg === '--capability-demo' && command === 'create') options.capabilityDemo = true;
     else if (arg === '--bazel' && command === 'create') options.bazel = true;
     else if (arg === '--alchemy-channel' && command === 'create') {
       options.alchemyChannel = rest[++i];
